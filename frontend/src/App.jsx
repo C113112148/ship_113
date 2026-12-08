@@ -37,50 +37,51 @@ export default function App() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-gray-950 text-cyan-400 p-4 font-mono">
-      <header className="mb-4 border-b border-cyan-800 pb-2 flex justify-between items-end">
-        <h1 className="text-2xl font-bold tracking-widest text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.8)]">
-          USV COMMAND CENTER_
-        </h1>
-        <div className="flex items-center gap-2 pb-1">
-          <div className={`w-3 h-3 rounded-full shadow-[0_0_8px_currentColor] ${isConnected ? 'bg-green-500 text-green-500' : 'bg-red-500 text-red-500'}`}></div>
-          <span className={`text-sm font-bold ${isConnected ? 'text-green-500' : 'text-red-500'}`}>
+    // FPV / OSD 版面：影像鋪滿整個視窗，其他元件全部疊在影像上方
+    <div className="fixed inset-0 overflow-hidden bg-black text-cyan-400 font-mono">
+      {/* 底層：即時影像（幾乎全螢幕） */}
+      <CameraStream title="FRONT CAMERA" />
+
+      {/* 中上：方位帶 / 中央：仰角 + 傾斜角（不攔截滑鼠事件） */}
+      <HUD pitch={telemetry.pitch} roll={telemetry.roll} heading={telemetry.heading} />
+
+      {/* 左上：地圖 250×250 */}
+      <div className="absolute top-3 left-3 z-20">
+        <MapModule
+          lat={telemetry.lat}
+          lon={telemetry.lon}
+          heading={telemetry.heading}
+          target_lat={telemetry.target_lat}
+          target_lon={telemetry.target_lon}
+          wp_num={telemetry.wp_num}
+          mission={telemetry.mission}
+          onRefreshMission={() => {
+            if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+              wsRef.current.send(JSON.stringify({ cmd: 'refresh_mission' }));
+            }
+          }}
+        />
+      </div>
+
+      {/* 左側（地圖下方）：SYSTEM STATUS */}
+      <div className="absolute left-3 top-[274px] bottom-3 z-20 w-[220px] pointer-events-none flex flex-col justify-start">
+        <StatusPanel data={telemetry} />
+      </div>
+
+      {/* 右上：標題與連線狀態 */}
+      <div className="absolute top-3 right-3 z-20 text-right pointer-events-none [text-shadow:0_0_4px_#000]">
+        <h1 className="text-sm font-bold tracking-widest text-cyan-300">USV COMMAND CENTER_</h1>
+        <div className="flex items-center justify-end gap-2 mt-1">
+          <div className={`w-2.5 h-2.5 rounded-full shadow-[0_0_8px_currentColor] ${isConnected ? 'bg-green-500 text-green-500' : 'bg-red-500 text-red-500'}`}></div>
+          <span className={`text-xs font-bold ${isConnected ? 'text-green-500' : 'text-red-500'}`}>
             {isConnected ? 'LINK ACTIVE' : 'NO SIGNAL'}
           </span>
         </div>
-      </header>
+      </div>
 
-      {/* 三欄：左=系統狀態(全高) / 中=鏡頭+姿態 / 右=地圖+紀錄 */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(220px,1fr)_2.2fr_2fr] gap-4 items-stretch">
-        {/* 左欄：SYSTEM STATUS */}
-        <div className="flex flex-col min-w-0">
-          <StatusPanel data={telemetry} />
-        </div>
-
-        {/* 中欄：FRONT CAMERA + ATTITUDE HUD */}
-        <div className="flex flex-col gap-4 min-w-0">
-          <CameraStream title="FRONT CAMERA" />
-          <HUD pitch={telemetry.pitch} roll={telemetry.roll} heading={telemetry.heading} />
-        </div>
-
-        {/* 右欄：MAP + DATABASE LOGS */}
-        <div className="flex flex-col gap-4 min-w-0">
-          <MapModule
-            lat={telemetry.lat}
-            lon={telemetry.lon}
-            heading={telemetry.heading}
-            target_lat={telemetry.target_lat}
-            target_lon={telemetry.target_lon}
-            wp_num={telemetry.wp_num}
-            mission={telemetry.mission}
-            onRefreshMission={() => {
-              if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-                wsRef.current.send(JSON.stringify({ cmd: 'refresh_mission' }));
-              }
-            }}
-          />
-          <DataList />
-        </div>
+      {/* 右下：DATABASE LOGS */}
+      <div className="absolute right-3 bottom-3 z-20 w-[420px] max-w-[calc(100vw-250px)]">
+        <DataList />
       </div>
     </div>
   );

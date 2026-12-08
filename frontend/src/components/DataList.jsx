@@ -17,12 +17,12 @@ export default function DataList() {
   }, []);
 
   return (
-    <div className="shrink-0 bg-gray-900 border border-cyan-800 rounded-lg p-4">
-      <h2 className="text-sm text-cyan-600 mb-2 border-b border-cyan-900 pb-1">DATABASE LOGS (LAST 10)</h2>
-      <div className="overflow-auto max-h-[180px] text-xs">
+    <div className="bg-gray-950/55 backdrop-blur-sm border border-cyan-800/70 rounded-lg p-3 shadow-[0_0_15px_rgba(8,145,178,0.25)] [text-shadow:0_0_4px_#000]">
+      <h2 className="text-xs text-cyan-500 mb-1 border-b border-cyan-900 pb-1">DATABASE LOGS (LAST 10)</h2>
+      <div className="overflow-auto max-h-[26vh] text-xs">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="text-gray-500 border-b border-gray-800 sticky top-0 bg-gray-900">
+            <tr className="text-gray-500 border-b border-gray-800 sticky top-0 bg-gray-950/90">
               <th className="px-2 py-1 whitespace-nowrap">TIME</th>
               <th className="px-2 py-1 whitespace-nowrap">LAT / LON</th>
               <th className="px-2 py-1 whitespace-nowrap">ALT</th>
