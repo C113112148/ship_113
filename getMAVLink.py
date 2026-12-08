@@ -39,6 +39,7 @@ current_telemetry = {
     "heading": 0, "pitch": 0, "roll": 0, "battery_voltage": 0, "gps_fix_type": 0,
     "armed": False, "mode": "UNKNOWN", "satellites_visible": 0, "hdop": 0.0,
     "target_lat": 0, "target_lon": 0, "wp_num": 0,
+    "servo_out": [0] * 8,   # SERVO_OUTPUT_RAW：飛控 OUT1~OUT8 的 PWM 輸出 (µs)，0 代表還沒收到
     "mission": []
 }
 
@@ -72,7 +73,8 @@ async def mavlink_listener():
             msg = master.recv_match(
                 type=['GLOBAL_POSITION_INT', 'VFR_HUD', 'ATTITUDE', 'SYS_STATUS', 
                       'GPS_RAW_INT', 'HEARTBEAT', 'POSITION_TARGET_GLOBAL_INT', 
-                      'MISSION_CURRENT', 'MISSION_COUNT', 'MISSION_ITEM_INT', 'MISSION_ITEM'], 
+                      'MISSION_CURRENT', 'MISSION_COUNT', 'MISSION_ITEM_INT', 'MISSION_ITEM',
+                      'SERVO_OUTPUT_RAW'], 
                 blocking=False
             )
             
@@ -163,6 +165,10 @@ async def mavlink_listener():
                     current_telemetry['target_lon'] = msg.lon_int / 1e7
             elif msg_type == 'MISSION_CURRENT':
                 current_telemetry['wp_num'] = msg.seq
+            elif msg_type == 'SERVO_OUTPUT_RAW':
+                current_telemetry['servo_out'] = [
+                    getattr(msg, f'servo{i}_raw', 0) for i in range(1, 9)
+                ]
 
             # 透過 WS 廣播到所有前端
             if connected_clients:

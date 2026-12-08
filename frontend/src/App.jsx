@@ -3,6 +3,7 @@ import HUD from './components/HUD';
 import MapModule from './components/MapModule';
 import StatusPanel from './components/StatusPanel';
 import DataList from './components/DataList';
+import MotorPanel from './components/MotorPanel';
 import CameraStream from './components/CameraStream';
 import { WS_TELEMETRY_URL } from './config';
 
@@ -11,7 +12,7 @@ export default function App() {
     lat: 25.0330, lon: 121.5654, alt: 0, ground_speed: 0, 
     heading: 0, pitch: 0, roll: 0, battery_voltage: 0, gps_fix_type: 0,
     armed: false, mode: 'UNKNOWN', satellites_visible: 0, hdop: 0.0,
-    target_lat: 0, target_lon: 0, wp_num: 0, mission: []
+    target_lat: 0, target_lon: 0, wp_num: 0, servo_out: [], mission: []
   });
 
   const [isConnected, setIsConnected] = useState(false);
@@ -77,6 +78,11 @@ export default function App() {
             {isConnected ? 'LINK ACTIVE' : 'NO SIGNAL'}
           </span>
         </div>
+      </div>
+
+      {/* 右側中間：ESC 輸出 */}
+      <div className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-[200px]">
+        <MotorPanel servoOut={telemetry.servo_out} />
       </div>
 
       {/* 右下：DATABASE LOGS */}
