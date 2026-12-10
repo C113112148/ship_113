@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Battery, Rss, Gauge, ArrowUpFromLine, Anchor, ShieldAlert, Satellite, MapPin, Route, Clock } from 'lucide-react';
+import { Battery, Rss, Gauge, Satellite, MapPin, Route, Clock } from 'lucide-react';
 
 function getDistance(lat1, lon1, lat2, lon2) {
   if (!lat1 || !lon1 || !lat2 || !lon2) return 0;
@@ -38,13 +38,6 @@ export default function StatusPanel({ data }) {
           </div>
         </div>
         <div className="flex items-center gap-2.5">
-          <ArrowUpFromLine size={18} className="text-cyan-400" />
-          <div>
-            <div className="text-[10px] leading-none text-gray-400">ALTITUDE</div>
-            <div className="text-base leading-tight font-bold">{data.alt.toFixed(1)} <span className="text-[10px]">m</span></div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2.5">
           <Battery size={18} className={data.battery_voltage < 14 ? "text-red-500" : "text-green-400"} />
           <div>
             <div className="text-[10px] leading-none text-gray-400">BATTERY</div>
@@ -56,20 +49,6 @@ export default function StatusPanel({ data }) {
           <div>
             <div className="text-[10px] leading-none text-gray-400">GPS FIX</div>
             <div className="text-base leading-tight font-bold">{data.gps_fix_type}</div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <Anchor size={18} className="text-cyan-400" />
-          <div>
-            <div className="text-[10px] leading-none text-gray-400">MODE</div>
-            <div className="text-base leading-tight font-bold">{data.mode || 'MANUAL'}</div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <ShieldAlert size={18} className={data.armed ? "text-red-500" : "text-green-400"} />
-          <div>
-            <div className="text-[10px] leading-none text-gray-400">STATUS</div>
-            <div className="text-base leading-tight font-bold">{data.armed ? 'ARMED' : 'DISARMED'}</div>
           </div>
         </div>
         <div className="flex items-center gap-2.5">

@@ -4,6 +4,8 @@ import MapModule from './components/MapModule';
 import StatusPanel from './components/StatusPanel';
 import DataList from './components/DataList';
 import MotorPanel from './components/MotorPanel';
+import RadarPanel from './components/RadarPanel';
+import ArmControl from './components/ArmControl';
 import CameraStream from './components/CameraStream';
 import { WS_TELEMETRY_URL } from './config';
 
@@ -37,6 +39,15 @@ export default function App() {
     };
   }, []);
 
+  // 把控制指令（解鎖 / 模式）送給後端；成功送出回傳 true，連線不通回傳 false
+  const sendCommand = (payload) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
+  };
+
   return (
     // FPV / OSD 版面：影像鋪滿整個視窗，其他元件全部疊在影像上方
     <div className="fixed inset-0 overflow-hidden bg-black text-cyan-400 font-mono">
@@ -45,6 +56,16 @@ export default function App() {
 
       {/* 中上：方位帶 / 中央：仰角 + 傾斜角（不攔截滑鼠事件） */}
       <HUD pitch={telemetry.pitch} roll={telemetry.roll} heading={telemetry.heading} />
+
+      {/* 上方中間（方位帶下方）：MODE / ARMED 顯示與控制 */}
+      <ArmControl
+        armed={telemetry.armed}
+        mode={telemetry.mode}
+        connected={isConnected}
+        sendCommand={sendCommand}
+        cmdResult={telemetry.cmd_result}
+        statusTexts={telemetry.status_texts}
+      />
 
       {/* 左上：地圖 250×250 */}
       <div className="absolute top-3 left-3 z-20">
@@ -64,8 +85,8 @@ export default function App() {
         />
       </div>
 
-      {/* 左側（地圖下方）：SYSTEM STATUS */}
-      <div className="absolute left-3 top-[274px] bottom-3 z-20 w-[220px] pointer-events-none flex flex-col justify-start">
+      {/* 左下角：SYSTEM STATUS */}
+      <div className="absolute left-3 bottom-3 z-20 w-[150px] max-h-[calc(100vh-286px)] pointer-events-none flex flex-col justify-end">
         <StatusPanel data={telemetry} />
       </div>
 
@@ -78,6 +99,11 @@ export default function App() {
             {isConnected ? 'LINK ACTIVE' : 'NO SIGNAL'}
           </span>
         </div>
+      </div>
+
+      {/* 左下角：雷達圖（SYSTEM STATUS 右邊，底部對齊） */}
+      <div className="absolute bottom-3 left-[174px] z-20">
+        <RadarPanel proximity={telemetry.proximity} />
       </div>
 
       {/* 右側中間：ESC 輸出 */}

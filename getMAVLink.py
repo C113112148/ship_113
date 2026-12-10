@@ -1,6 +1,8 @@
 import asyncio
 import os
 import json
+import time
+from collections import deque
 from datetime import datetime
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -40,6 +42,9 @@ current_telemetry = {
     "armed": False, "mode": "UNKNOWN", "satellites_visible": 0, "hdop": 0.0,
     "target_lat": 0, "target_lon": 0, "wp_num": 0,
     "servo_out": [0] * 8,   # SERVO_OUTPUT_RAW：飛控 OUT1~OUT8 的 PWM 輸出 (µs)，0 代表還沒收到
+    "proximity": {"active": False, "max": 0, "items": []},  # 近距離障礙物（雷達圖用）
+    "cmd_result": None,   # 最近一次控制指令（解鎖/模式）的結果
+    "status_texts": [],   # 飛控最近的 STATUSTEXT 訊息（解鎖失敗原因會出現在這裡）
     "mission": []
 }
 
@@ -56,6 +61,62 @@ async def connect_db():
         return None
 
 force_mission_refresh = False
+
+# ---- 近距離障礙物 (Proximity)，給前端雷達圖用 ----
+# 兩種 MAVLink 來源都支援：
+#   DISTANCE_SENSOR   ：每個方位一則（orientation 0~7 = 正前方起每 45° 順時針一個扇區）
+#   OBSTACLE_DISTANCE ：一則含 72 個距離值（每格 increment 度，從 angle_offset 開始順時針）
+# 前端收到的格式：{"active": 有沒有最新資料, "max": 感測器最大量程(m),
+#                  "items": [{"a": 角度(0=船頭,順時針), "w": 弧寬(度), "d": 距離(m)}]}
+PROX_STALE_SEC = 2.0
+prox_sensor = {}  # {角度: (距離m 或 None=無障礙, 最大量程m, 收到時間)}
+prox_obstacle = {"t": 0.0, "items": [], "max": 0.0}
+
+def build_proximity():
+    now = time.time()
+    if now - prox_obstacle["t"] < PROX_STALE_SEC:
+        return {"active": True, "max": round(prox_obstacle["max"], 1), "items": prox_obstacle["items"]}
+    items, max_m, active = [], 0.0, False
+    for angle, (d, m, t) in prox_sensor.items():
+        if now - t < PROX_STALE_SEC:
+            active = True
+            max_m = max(max_m, m)
+            if d is not None:
+                items.append({"a": angle, "w": 45, "d": round(d, 2)})
+    return {"active": active, "max": round(max_m, 1), "items": items}
+
+# ---- 網頁控制指令：解鎖 / 解除武裝 / 切換模式 ----
+# 跟飛控的連線物件 master 是在 mavlink_listener() 裡才建立的，WebSocket 處理程式碰不到它，
+# 所以網頁收到的指令先放進這個佇列，由 mavlink_listener() 取出後送給飛控。
+command_queue = deque()
+ALLOWED_MODES = ('MANUAL', 'HOLD', 'AUTO')  # 網頁只允許切換這幾個模式
+pending_acks = {}                           # {MAVLink 指令編號: 前端指令 id}
+status_texts = deque(maxlen=6)
+
+MAV_RESULT_TEXT = {
+    1: "暫時被拒絕（稍後再試）",
+    2: "被拒絕",
+    3: "飛控不支援此指令",
+    4: "執行失敗",
+    6: "已取消",
+}
+
+def handle_command(master, c):
+    cid = c["id"]
+    try:
+        if c["cmd"] in ("arm", "disarm"):
+            pending_acks[mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM] = cid
+            master.mav.command_long_send(
+                master.target_system, master.target_component,
+                mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0,
+                1 if c["cmd"] == "arm" else 0, 0, 0, 0, 0, 0, 0
+            )
+        elif c["cmd"] == "set_mode":
+            pending_acks[mavutil.mavlink.MAV_CMD_DO_SET_MODE] = cid
+            master.set_mode(c["mode"])  # pymavlink 會用該載具的模式對照表轉成編號
+        current_telemetry["cmd_result"] = {"id": cid, "ok": None, "text": "已送出，等待飛控回應", "t": time.time()}
+    except Exception as e:
+        current_telemetry["cmd_result"] = {"id": cid, "ok": False, "text": f"指令送出失敗：{e}", "t": time.time()}
 
 async def mavlink_listener():
     global force_mission_refresh
@@ -74,7 +135,8 @@ async def mavlink_listener():
                 type=['GLOBAL_POSITION_INT', 'VFR_HUD', 'ATTITUDE', 'SYS_STATUS', 
                       'GPS_RAW_INT', 'HEARTBEAT', 'POSITION_TARGET_GLOBAL_INT', 
                       'MISSION_CURRENT', 'MISSION_COUNT', 'MISSION_ITEM_INT', 'MISSION_ITEM',
-                      'SERVO_OUTPUT_RAW'], 
+                      'SERVO_OUTPUT_RAW', 'DISTANCE_SENSOR', 'OBSTACLE_DISTANCE',
+                      'COMMAND_ACK', 'STATUSTEXT'], 
                 blocking=False
             )
             
@@ -91,6 +153,9 @@ async def mavlink_listener():
                 elif mission_state == 'FETCHING' and len(mission_items) < mission_count:
                     master.waypoint_request_send(len(mission_items))
                 last_req_time = now
+
+            while command_queue:
+                handle_command(master, command_queue.popleft())
 
             if not msg:
                 await asyncio.sleep(0.01)
@@ -169,6 +234,44 @@ async def mavlink_listener():
                 current_telemetry['servo_out'] = [
                     getattr(msg, f'servo{i}_raw', 0) for i in range(1, 9)
                 ]
+            elif msg_type == 'DISTANCE_SENSOR':
+                # orientation 0~7 才是水平方位（24/25 是朝上/朝下，不放進雷達圖）
+                if msg.orientation <= 7:
+                    no_obstacle = msg.current_distance >= msg.max_distance
+                    prox_sensor[msg.orientation * 45] = (
+                        None if no_obstacle else msg.current_distance / 100.0,
+                        msg.max_distance / 100.0,
+                        time.time(),
+                    )
+            elif msg_type == 'OBSTACLE_DISTANCE':
+                inc = getattr(msg, 'increment_f', 0) or msg.increment or 5
+                offset = getattr(msg, 'angle_offset', 0.0)
+                items = []
+                for i, d in enumerate(msg.distances):
+                    # 65535 = 未知；>= max_distance = 範圍內沒有障礙
+                    if d == 0 or d == 65535 or d >= msg.max_distance or d < msg.min_distance:
+                        continue
+                    items.append({"a": round((offset + i * inc) % 360, 1), "w": inc, "d": round(d / 100.0, 2)})
+                prox_obstacle["items"] = items
+                prox_obstacle["max"] = msg.max_distance / 100.0
+                prox_obstacle["t"] = time.time()
+
+            elif msg_type == 'COMMAND_ACK':
+                cid = pending_acks.pop(msg.command, None)
+                if cid is not None:
+                    ok = msg.result in (mavutil.mavlink.MAV_RESULT_ACCEPTED, mavutil.mavlink.MAV_RESULT_IN_PROGRESS)
+                    current_telemetry['cmd_result'] = {
+                        "id": cid, "ok": ok, "t": time.time(),
+                        "text": "飛控已接受" if ok else MAV_RESULT_TEXT.get(msg.result, f"飛控拒絕（結果碼 {msg.result}）"),
+                    }
+            elif msg_type == 'STATUSTEXT':
+                text = msg.text
+                if isinstance(text, bytes):
+                    text = text.decode(errors='ignore')
+                status_texts.append({"t": time.time(), "sev": msg.severity, "text": text.rstrip('\x00')})
+                current_telemetry['status_texts'] = list(status_texts)
+
+            current_telemetry['proximity'] = build_proximity()
 
             # 透過 WS 廣播到所有前端
             if connected_clients:
@@ -218,6 +321,10 @@ async def websocket_endpoint(websocket: WebSocket):
                 if cmd.get('cmd') == 'refresh_mission':
                     global force_mission_refresh
                     force_mission_refresh = True
+                elif cmd.get('cmd') in ('arm', 'disarm'):
+                    command_queue.append({"cmd": cmd['cmd'], "id": str(cmd.get('id', ''))[:40]})
+                elif cmd.get('cmd') == 'set_mode' and cmd.get('mode') in ALLOWED_MODES:
+                    command_queue.append({"cmd": "set_mode", "mode": cmd['mode'], "id": str(cmd.get('id', ''))[:40]})
             except:
                 pass
     except WebSocketDisconnect:

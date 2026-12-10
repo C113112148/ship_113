@@ -4,21 +4,24 @@
 //
 // ▼ 要換馬達 / 換左右，只要改這個陣列：
 //   ch    飛控的輸出編號（M2 = 2，M3 = 3）
+//   依飛控參數：SERVO2_FUNCTION=74 是「右」油門，SERVO3_FUNCTION=73 是「左」油門
 //   name  面板上顯示的名稱
 //   port  面板上顯示的接頭名稱
 const MOTORS = [
-  { ch: 2, name: '左', port: 'M2' },
-  { ch: 3, name: '右', port: 'M3' },
+  { ch: 3, name: '左', port: 'M3' }, // SERVO3_FUNCTION = 73 (ThrottleLeft)
+  { ch: 2, name: '右', port: 'M2' }, // SERVO2_FUNCTION = 74 (ThrottleRight)
 ];
 
-// 可正反轉電調：1500 µs = 停止，2000 = 全速前進，1000 = 全速後退
+// 可正反轉電調：TRIM 1500 µs = 停止。
+// RANGE 要等於飛控的 SERVOn_MAX - SERVOn_TRIM（目前 1700 - 1500 = 200），
+// 這樣遙控器推到底才會顯示 100%。若之後把 SERVOn_MIN/MAX 改回 1100/1900，這裡改成 400。
 const NEUTRAL = 1500;
 const RANGE = 500;
 // 油門在 ±3% 以內視為停止，避免中立點附近的小跳動讓前進/後退一直閃
 const DEADBAND_PCT = 3;
 
-const FWD_COLOR = '#3fb5b0';  // 前進：青綠
-const REV_COLOR = '#f08a6c';  // 後退：橘
+const FWD_COLOR = '#f08a6c';  // 前進：橘
+const REV_COLOR = '#3fb5b0';  // 後退：青綠
 const BAR_HEIGHT = 200;       // 直條高度 (px)
 const TICKS = [100, 50, 0, -50, -100];
 
